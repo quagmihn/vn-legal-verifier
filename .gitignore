@@ -1,0 +1,66 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Large Model Checkpoints & Search Indices (Reproducible via src/train.py)
+models/*.pth
+models/*.pt
+models/*.bin
+models/*.ckpt
+models/*.safetensors
+models/*.onnx
+models/*.index
+models/*.pkl
+*.pth
+*.pt
+
+# Raw & Processed Datasets (Reproducible via src/preprocess_eda.py)
+data/raw/
+data/processed/*.parquet
+data/processed/*.csv
+data/processed/*.jsonl
+data/processed/*.json
+
+# Local caches (HuggingFace, EasyOCR, VietOCR)
+.cache/
+huggingface/
+.EasyOCR/
+vietocr/
+
+# Logs & temporary files
+*.log
+logs/
+tmp/
+temp/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Streamlit local secrets
+.streamlit/secrets.toml
+
+# IDE & Editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+README.md.bak

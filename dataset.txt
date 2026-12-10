@@ -1,0 +1,6 @@
+https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents
+https://huggingface.co/datasets/undertheseanlp/UTS_VLC
+https://huggingface.co/datasets/GreenNode/zalo-ai-legal-text-retrieval-vn
+https://huggingface.co/datasets/YuITC/Vietnamese-Legal-Documents
+https://huggingface.co/datasets/thangvip/vietnamese-legal-qa
+https://huggingface.co/datasets/nguyenlab/ALQAC

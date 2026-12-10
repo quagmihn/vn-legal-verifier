@@ -1,0 +1,29 @@
+{
+  "classifier": {
+    "accuracy": 0.9670833333333333,
+    "macro_f1": 0.9670018856126753
+  },
+  "retrieval": [
+    {
+      "Phương pháp": "BM25 Lexical Only",
+      "Recall@1": 0.91,
+      "Recall@3": 0.9566666666666667,
+      "Recall@5": 0.9733333333333334,
+      "MRR@5": 0.9358888888888889
+    },
+    {
+      "Phương pháp": "FAISS Dense Only",
+      "Recall@1": 0.73,
+      "Recall@3": 0.7933333333333333,
+      "Recall@5": 0.8133333333333334,
+      "MRR@5": 0.7635555555555555
+    },
+    {
+      "Phương pháp": "Hybrid RRF (FAISS + BM25)",
+      "Recall@1": 0.82,
+      "Recall@3": 0.8633333333333333,
+      "Recall@5": 0.89,
+      "MRR@5": 0.8465555555555556
+    }
+  ]
+}
