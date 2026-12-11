@@ -1,3 +1,15 @@
+# =====================================================================
+# CẢI TIẾN:
+# [SwiGLU]: Đã bật sẵn class SwiGLU. Để áp dụng, bỏ comment khối `self.classifier = nn.Sequential(SwiGLU(...), ...)` trong LegalMultimodalVerifier.__init__.
+# [Hàm Loss]: Đã bật sẵn `poly_epsilon`, `gamma`, `label_smoothing` trong get_loss_function().
+#   Truyền qua CLI ở src/train.py (--gamma, --label_smoothing, --poly_epsilon).
+# [Cross-Modal Attention]: Bỏ comment `self.cnn_spatial`, `self.vis_token_proj`,
+#   `self.cue_token_proj`, `self.text_q_proj`, `self.cross_attn`, `self.vis_attn_out` trong __init__
+#   và khối `spatial_map` trong forward() (cần train lại model).
+# - [Modality Dropout]: Bỏ comment khối `if self.training:` trong forward().
+# - [Hybrid Retrieval]: Bỏ comment `alpha_dense = 0.35` và `rrf_k = 25` trong search().
+# =====================================================================
+
 import os
 import re
 from pathlib import Path
@@ -122,6 +134,19 @@ def get_activation(name: str) -> nn.Module:
     return activations[name]
 
 
+# Khối SwiGLU thay thế Linear -> LayerNorm -> GELU trong self.classifier
+class SwiGLU(nn.Module):
+    def __init__(self, in_features: int, hidden_features: int, dropout: float = 0.25):
+        super().__init__()
+        self.norm = nn.LayerNorm(hidden_features)
+        self.w1 = nn.Linear(in_features, hidden_features)
+        self.w2 = nn.Linear(in_features, hidden_features)
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.drop(self.norm(F.silu(self.w1(x)) * self.w2(x)))
+
+
 class FocalLoss(nn.Module):
     def __init__(self, gamma: float = 2.0, weight: Optional[torch.Tensor] = None):
         super().__init__()
@@ -152,6 +177,7 @@ def get_loss_function(
     class_weights: Optional[torch.Tensor] = None,
     gamma: float = 2.0,
     label_smoothing: float = 0.08,
+    poly_epsilon: float = 1.0,
 ) -> nn.Module:
     name = name.lower().strip()
     if name == "cross_entropy":
@@ -161,7 +187,7 @@ def get_loss_function(
     if name == "label_smoothing":
         return nn.CrossEntropyLoss(weight=class_weights, label_smoothing=label_smoothing)
     if name == "poly_ce":
-        return Poly1CrossEntropyLoss(epsilon=1.0, weight=class_weights)
+        return Poly1CrossEntropyLoss(epsilon=poly_epsilon, weight=class_weights)
     raise ValueError(f"Hàm loss '{name}' chưa hỗ trợ: cross_entropy, focal, label_smoothing, poly_ce")
 
 
@@ -298,6 +324,23 @@ class LegalMultimodalVerifier(nn.Module):
             nn.Dropout(dropout),
         )
 
+        # [Cross-Modal Attention Fusion] thay thế Global Average Pooling + Concatenation:
+        self.cnn_spatial = (
+            nn.Sequential(*list(self.cnn.children())[:-2])
+            if vision_backbone == "resnet18"
+            else self.cnn.features
+        )
+        self.vis_token_proj = nn.Linear(cnn_dim, 256)
+        self.cue_token_proj = nn.Linear(6, 256)
+        self.text_q_proj = nn.Linear(text_fused_dim, 256)
+        self.cross_attn = nn.MultiheadAttention(embed_dim=256, num_heads=4, dropout=dropout, batch_first=True)
+        self.vis_attn_out = nn.Sequential(
+            nn.Linear(256, 128),
+            nn.LayerNorm(128),
+            get_activation(activation_name),
+            nn.Dropout(dropout),
+        )
+
         total_in = text_fused_dim + 128 + 1
         self.fusion_gate = nn.Sequential(
             nn.Linear(total_in, total_in),
@@ -314,6 +357,12 @@ class LegalMultimodalVerifier(nn.Module):
             nn.Dropout(dropout * 0.5),
             nn.Linear(128, num_classes),
         )
+        # Thay 2 khối ẩn của self.classifier bằng SwiGLU:
+        # self.classifier = nn.Sequential(
+        #     SwiGLU(total_in, 256, dropout=dropout),
+        #     SwiGLU(256, 128, dropout=dropout * 0.5),
+        #     nn.Linear(128, num_classes),
+        # )
 
     @torch.no_grad()
     def encode_for_faiss(
@@ -369,6 +418,19 @@ class LegalMultimodalVerifier(nn.Module):
                 else torch.ones((batch_size, 1), device=device, dtype=dtype)
             )
             vis_feat = vis_feat * img_flag
+            # [Modality Dropout] dùng khi huấn luyện để tránh ỷ lại vào visual_cues/img_flag:
+            # if self.training:
+            #     keep_vis = (torch.rand((batch_size, 1), device=device) >= 0.5).to(dtype)
+            #     vis_feat = vis_feat * keep_vis
+            #     img_flag = img_flag * keep_vis
+            # [Cross-Modal Attention] Cross-Modal Attention thay cho vis_feat gộp phẳng:
+            spatial_map = self.cnn_spatial(images).flatten(2).transpose(1, 2)  # (B, H*W, cnn_dim)
+            vis_tokens = torch.cat(
+                [self.vis_token_proj(spatial_map), self.cue_token_proj(visual_cues).unsqueeze(1)], dim=1
+            )
+            q_text = self.text_q_proj(text_feat).unsqueeze(1)  # (B, 1, 256)
+            vis_aligned, _ = self.cross_attn(q_text, vis_tokens, vis_tokens)
+            vis_feat = self.vis_attn_out(vis_aligned.squeeze(1)) * img_flag
         else:
             vis_feat = torch.zeros((batch_size, 128), device=device, dtype=dtype)
             img_flag = torch.zeros((batch_size, 1), device=device, dtype=dtype)
@@ -460,7 +522,9 @@ class HybridLegalRetriever:
 
     def _get_pretrained_dense_encoder(self, device: torch.device) -> AutoModel:
         if self._dense_encoder is None or self._dense_device != device:
-            enc = AutoModel.from_pretrained(E5_MODEL_NAME).to(device)
+            e5_ckpt = self.models_dir / "e5_legal_retriever"
+            model_src = str(e5_ckpt) if e5_ckpt.exists() else E5_MODEL_NAME
+            enc = AutoModel.from_pretrained(model_src).to(device)
             enc.eval()
             for p in enc.parameters():
                 p.requires_grad = False
@@ -535,10 +599,11 @@ class HybridLegalRetriever:
         tokenizer: AutoTokenizer,
         device: torch.device,
         top_k: int = 5,
-        alpha_dense: float = 0.50,
+        alpha_dense: float = 0.25,
         max_len: int = 224,
-        rrf_k: int = 45,
+        rrf_k: int = 20,
     ) -> List[Dict]:
+
         if self.index is None or self.bm25 is None or self.kb_df is None:
             return []
 

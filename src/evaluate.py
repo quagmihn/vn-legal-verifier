@@ -1,3 +1,9 @@
+# =====================================================================
+# HƯỚNG DẪN ÁP DỤNG CẢI TIẾN (xem chi tiết tại enhance.md):
+# - [Hybrid Retrieval]: Trong evaluate_retrieval(), bỏ comment `("Hybrid RRF (FAISS + BM25)", 0.35)`
+#   (thay cho 0.50) và `rrf_k=25` khi gọi retriever.search().
+# =====================================================================
+
 import argparse
 import json
 from argparse import Namespace
@@ -50,7 +56,7 @@ def evaluate_retrieval(
     configs = [
         ("BM25 Lexical Only", 0.0),
         ("FAISS Dense Only", 1.0),
-        ("Hybrid RRF (FAISS + BM25)", 0.50),
+        ("Hybrid RRF (FAISS + BM25)", 0.25),
     ]
     rows = []
 
@@ -65,6 +71,7 @@ def evaluate_retrieval(
                 device=device,
                 top_k=5,
                 alpha_dense=alpha,
+                rrf_k=20,
             )
             hit_cits = [h["full_citation"] for h in hits]
             r1.append(1.0 if target_cit in hit_cits[:1] else 0.0)

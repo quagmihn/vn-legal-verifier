@@ -43,11 +43,11 @@ Hệ thống giải quyết bài toán kiểm chứng pháp lý 3 lớp kèm tr�
                         └───────────────┬───────────────┘             │
                                         │ Top-K Điều/Khoản luật       │
                                         ▼                             ▼
-┌───────────────────────────────────────────────────────────────────────────────┐
-│                  GATED MULTIMODAL FUSION CLASSIFIER (NLI)                     │
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                  GATED MULTIMODAL FUSION CLASSIFIER (NLI)                       │
 │  [Multilingual-E5 Bi-Encoder] ⊕ [PhoBERT-base-v2 Cross-Encoder] ⊕ [ResNet18]  │
-│                ──► Sigmoid Fusion Gate ──► Focal Loss (3 Classes)             │
-└───────────────────────────────────────┬───────────────────────────────────────┘
+│                ──► Sigmoid Fusion Gate ──► Focal Loss (3 Classes)               │
+└───────────────────────────────────────┬─────────────────────────────────────────┘
                                         ▼
         Kết luận (Vi phạm / Hợp pháp / Không đủ căn cứ) + Trích dẫn Điều/Khoản
 ```

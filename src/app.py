@@ -1,3 +1,9 @@
+# =====================================================================
+# CẢI TIẾ:
+# - [Hybrid Retrieval]: Bỏ comment `alpha_dense: float = 0.35` và `rrf_k=25` trong
+#   verify_single_claim(), đồng thời bỏ comment `st.slider(..., value=0.35, ...)` ở sidebar.
+# =====================================================================
+
 import re
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -20,6 +26,10 @@ from model import (
     segment_vietnamese,
 )
 from vietnamese_ocr import VietnameseOCREngine
+
+# Các cải tiến
+# alpha_dense
+# rrf_k
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
@@ -143,7 +153,7 @@ def verify_single_claim(
     pil_img: Optional[Image.Image] = None,
     visual_cues_vec: Optional[np.ndarray] = None,
     top_k: int = 5,
-    alpha_dense: float = 0.50,
+    alpha_dense: float = 0.25,
 ) -> Dict:
     device = sys_bundle["device"]
     cfg = sys_bundle["cfg"]
@@ -161,6 +171,7 @@ def verify_single_claim(
         top_k=top_k,
         alpha_dense=alpha_dense,
         max_len=cfg["max_len"],
+        rrf_k=20,
     )
     if not candidates:
         return {"claim": claim, "error": "Không tìm thấy điều luật phù hợp trong kho dữ liệu."}
@@ -302,7 +313,7 @@ with st.sidebar:
     )
     st.divider()
     top_k = st.slider("Số Điều/Khoản truy xuất (Top-K)", min_value=1, max_value=10, value=5)
-    alpha_dense = st.slider("Trọng số FAISS Dense vs BM25", min_value=0.0, max_value=1.0, value=0.50, step=0.05)
+    alpha_dense = st.slider("Trọng số FAISS Dense vs BM25", min_value=0.0, max_value=1.0, value=0.25, step=0.05)
 
     st.divider()
     if st.button("🔄 Dựng lại chỉ mục FAISS + BM25", use_container_width=True):

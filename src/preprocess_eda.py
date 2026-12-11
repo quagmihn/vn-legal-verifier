@@ -1,3 +1,10 @@
+# =====================================================================
+# CẢI TIẾN 
+# - [BM25 Hard Negative Mining]: Trong build_nli_dataset(), bỏ comment khối khởi tạo
+#   `bm25_nei = BM25Okapi(...)` và 2 khối lấy mẫu hạng #2-#5 ở nhánh `hard_negative_retrieval`
+#   cùng nhánh `unrelated_article` (thay cho random.choice(kb_records)).
+# =====================================================================
+
 import ast
 import gc
 import json
@@ -440,6 +447,11 @@ def build_nli_dataset(
     per_class_cap = MAX_NLI_SAMPLES // 3
     kb_records = kb_df.to_dict("records")
 
+    # [BM25] Khởi tạo chỉ mục BM25 cho Hard Negative Mining lớp 2 (NEI):
+    # from rank_bm25 import BM25Okapi
+    # from model import _bm25_tokenize
+    # bm25_nei = BM25Okapi([_bm25_tokenize(r["content"]) for r in kb_records])
+
     shuffled_kb = list(kb_records)
     random.shuffle(shuffled_kb)
 
@@ -480,6 +492,11 @@ def build_nli_dataset(
 
         if len(buckets[2]) < per_class_cap:
             other_row = random.choice(kb_records)
+            # [BM25] Thay chọn ngẫu nhiên bằng BM25 Hard Negative (hạng #2 đến #5):
+            # scores = bm25_nei.get_scores(_bm25_tokenize(claim))
+            # top_ids = [int(i) for i in np.argsort(scores)[::-1][:6] if kb_records[i]["kb_id"] != row["kb_id"]]
+            # if top_ids:
+            #     other_row = kb_records[random.choice(top_ids[1:5] if len(top_ids) > 1 else top_ids)]
             if other_row["kb_id"] != row["kb_id"]:
                 buckets[2].append({
                     "claim_text": claim,
@@ -503,6 +520,11 @@ def build_nli_dataset(
             })
         if len(buckets[2]) < per_class_cap:
             rand_kb = random.choice(kb_records)
+            # [BM25] Dùng BM25 Hard Negative cho nhánh QA unrelated_article:
+            # scores = bm25_nei.get_scores(_bm25_tokenize(q))
+            # top_ids = [int(i) for i in np.argsort(scores)[::-1][:6] if kb_records[i]["content"][:80] != ctx[:80]]
+            # if top_ids:
+            #     rand_kb = kb_records[random.choice(top_ids[1:5] if len(top_ids) > 1 else top_ids)]
             if rand_kb["content"][:80] != ctx[:80]:
                 buckets[2].append({
                     "claim_text": q,
