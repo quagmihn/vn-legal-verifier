@@ -1,9 +1,3 @@
-# =====================================================================
-# HƯỚNG DẪN ÁP DỤNG CẢI TIẾN (xem chi tiết tại enhance.md):
-# - [Hybrid Retrieval]: Trong evaluate_retrieval(), bỏ comment `("Hybrid RRF (FAISS + BM25)", 0.35)`
-#   (thay cho 0.50) và `rrf_k=25` khi gọi retriever.search().
-# =====================================================================
-
 import argparse
 import json
 from argparse import Namespace
