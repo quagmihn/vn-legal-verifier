@@ -102,11 +102,11 @@ Hệ thống được huấn luyện và đánh giá trên **NVIDIA RTX 3050 (6G
 
 | Phương pháp truy xuất | Recall@1 | Recall@3 | Recall@5 | MRR@5 |
 | :--- | :---: | :---: | :---: | :---: |
-| **BM25 Lexical Only** *($\alpha_{\text{dense}} = 0.0$, Segmented + Chuẩn hóa tiền tệ)* | **0.9100** | **0.9567** | **0.9733** | **0.9359** |
-| **FAISS Dense Only** *($\alpha_{\text{dense}} = 1.0$, Pretrained Multilingual-E5-Small)* | 0.7300 | 0.7933 | 0.8133 | 0.7636 |
-| **Hybrid RRF (FAISS + BM25, $\alpha_{\text{dense}} = 0.25, k = 20$)** | **0.8567** | **0.9433** | **0.9667** | **0.9026** |
+| **BM25 Lexical Only** *($`\alpha_{\text{dense}} = 0.0`$, Segmented + Chuẩn hóa tiền tệ)* | **0.9100** | **0.9567** | **0.9733** | **0.9359** |
+| **FAISS Dense Only** *($`\alpha_{\text{dense}} = 1.0`$, Pretrained Multilingual-E5-Small)* | 0.7300 | 0.7933 | 0.8133 | 0.7636 |
+| **Hybrid RRF (FAISS + BM25, $`\alpha_{\text{dense}} = 0.25, k = 20`$)** | **0.8567** | **0.9433** | **0.9667** | **0.9026** |
 
-> **Nhận xét kỹ thuật:** Khi tinh chỉnh trọng số từ cấu hình cũ ($\alpha = 0.50$: Recall@5 `0.8900`, MRR@5 `0.8466`) sang **$\alpha_{\text{dense}} = 0.25, \text{rrf\_k} = 20$** kết hợp công thức lai chuẩn hóa (`0.65 * rrf_norm + 0.35 * raw_weighted`), hiệu năng **Hybrid RRF tăng +7.67% Recall@5 (`0.9667`)** và **+0.0560 MRR@5 (`0.9026`)**, tiệm cận sát BM25 ở khả năng bắt chính xác số tiền/điều luật mà vẫn giữ nhánh ngữ nghĩa FAISS cho truy vấn đời thường hoặc văn bản OCR.
+> **Nhận xét kỹ thuật:** Khi tinh chỉnh trọng số từ cấu hình cũ ($`\alpha = 0.50`$: Recall@5 `0.8900`, MRR@5 `0.8466`) sang **$`\alpha_{\text{dense}} = 0.25, \text{rrf\_k} = 20`$** kết hợp công thức lai chuẩn hóa (`0.65 * rrf_norm + 0.35 * raw_weighted`), hiệu năng **Hybrid RRF tăng +7.67% Recall@5 (`0.9667`)** và **+0.0560 MRR@5 (`0.9026`)**, tiệm cận sát BM25 ở khả năng bắt chính xác số tiền/điều luật mà vẫn giữ nhánh ngữ nghĩa FAISS cho truy vấn đời thường hoặc văn bản OCR.
 
 ### 3. Biểu đồ Trực quan hóa Kết quả Mô hình Chính
 
@@ -130,7 +130,7 @@ Dự án thực hiện hai chuỗi thực nghiệm đối chứng độc lập (
 
 ### 1. So sánh Hàm Kích hoạt (`ReLU`, `GELU`, `Mish`, `SiLU`)
 
-Thử nghiệm trên cùng cấu hình cơ sở (`Focal Loss`, $\gamma = 2.0$, `Freeze = 9`, `EarlyStopping`):
+Thử nghiệm trên cùng cấu hình cơ sở (`Focal Loss`, $`\gamma = 2.0`$, `Freeze = 9`, `EarlyStopping`):
 
 | Hàm kích hoạt | Best Val F1 | Final Val Acc | Test Accuracy | Test Macro-F1 | Epochs chạy | Thời gian (giây) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -139,7 +139,7 @@ Thử nghiệm trên cùng cấu hình cơ sở (`Focal Loss`, $\gamma = 2.0$, `
 | **`SILU`** | **0.9729** | 0.9700 | 0.9629 | 0.9629 | 6 | 1836.95 |
 | **`GELU`** | 0.9708 | 0.9683 | 0.9608 | 0.9607 | 6 | **1833.21** |
 
-* **Phân tích:** Dưới chế độ `Focal Loss` ($\gamma = 2.0$), **`ReLU`** đạt kết quả tổng quát hóa trên Test cao nhất (`96.67%`), theo sát bởi **`Mish`** (`96.63%`, Val Acc cao nhất `97.21%`). **`SiLU`** đạt `Best Val F1` cao nhất (`0.9729`) và hội tụ nhanh hơn (dừng sớm ở epoch 6). **`GELU`** khi đi cùng `Focal Loss` ($\gamma = 2.0$) dừng sớm ở epoch 6 (`96.08%`), nhưng khi chuyển sang `Label Smoothing (0.08)` ở bảng cải tiến bên dưới lại đạt `96.67%`.
+* **Phân tích:** Dưới chế độ `Focal Loss` ($`\gamma = 2.0`$), **`ReLU`** đạt kết quả tổng quát hóa trên Test cao nhất (`96.67%`), theo sát bởi **`Mish`** (`96.63%`, Val Acc cao nhất `97.21%`). **`SiLU`** đạt `Best Val F1` cao nhất (`0.9729`) và hội tụ nhanh hơn (dừng sớm ở epoch 6). **`GELU`** khi đi cùng `Focal Loss` ($`\gamma = 2.0`$) dừng sớm ở epoch 6 (`96.08%`), nhưng khi chuyển sang `Label Smoothing (0.08)` ở bảng cải tiến bên dưới lại đạt `96.67%`.
 
 | So sánh Thực nghiệm Hàm Kích hoạt | Đường cong Giá trị & Đạo hàm Hàm Kích hoạt |
 | :---: | :---: |
@@ -149,17 +149,17 @@ Thử nghiệm trên cùng cấu hình cơ sở (`Focal Loss`, $\gamma = 2.0$, `
 
 | Thử nghiệm | Mô tả cấu hình | Best Val F1 | Test Accuracy | Test Macro-F1 | Epochs | Thời gian (giây) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `01_baseline` | Baseline (`GELU`, `Focal` $\gamma=2.0$, `Freeze=9`) | 0.9724 | 0.9658 | 0.9658 | 8 | 2311.88 |
+| `01_baseline` | Baseline (`GELU`, `Focal` $`\gamma=2.0`$, `Freeze=9`) | 0.9724 | 0.9658 | 0.9658 | 8 | 2311.88 |
 | `02_swiglu_head` | Classifier **SwiGLU** (Gated MLP) | 0.9746 | 0.9658 | 0.9658 | 8 | 2311.34 |
-| **`03_gamma1.5_weighted`** | **`Focal` $\gamma=1.5$ + `class_weights [1.25, 1.0, 0.85]`** | 0.9704 | **0.9679** 🏆 | **0.9679** 🏆 | 8 | **2309.84** |
-| `04_poly_ce` | `Poly1CrossEntropyLoss` ($\epsilon=1.0$) | 0.9687 | 0.9587 | 0.9586 | 5 | 1442.74 |
+| **`03_gamma1.5_weighted`** | **`Focal` $`\gamma=1.5`$ + `class_weights [1.25, 1.0, 0.85]`** | 0.9704 | **0.9679** 🏆 | **0.9679** 🏆 | 8 | **2309.84** |
+| `04_poly_ce` | `Poly1CrossEntropyLoss` ($`\epsilon=1.0`$) | 0.9687 | 0.9587 | 0.9586 | 5 | 1442.74 |
 | **`05_label_smoothing`** | **`CrossEntropy` + `Label Smoothing (0.08)`** *(Mặc định)* | 0.9738 | **0.9667** | **0.9667** | 8 | 2321.11 |
 | `06_llrd_freeze6` | `Freeze=6` + `LLRD (0.90)` + `Grad Checkpointing` | 0.9733 | 0.9663 | 0.9662 | 8 | 4983.87 |
-| `07_rdrop_mod_dropout` | `R-Drop` ($\beta=0.7$) + `Modality Dropout (0.5)` + `Noisy Cues` | 0.9733 | 0.9646 | 0.9645 | 8 | 4112.05 |
+| `07_rdrop_mod_dropout` | `R-Drop` ($`\beta=0.7`$) + `Modality Dropout (0.5)` + `Noisy Cues` | 0.9733 | 0.9646 | 0.9645 | 8 | 4112.05 |
 | `08_cross_modal_attn` | `Cross-Modal Attention Fusion` (Spatial ResNet18 + Text Q) | **0.9750** 🏆 | 0.9646 | 0.9645 | 8 | 2310.02 |
 
 * **Phân tích các cải tiến nổi bật:**
-  * **🏆 `03_gamma1.5_weighted` đạt Test Accuracy & Macro-F1 cao nhất (`96.79%` / `0.9679`):** Việc giảm $\gamma$ từ `2.0` xuống `1.5` giúp giảm phạt quá gắt lên mẫu biên nhiễu, đồng thời nhân trọng số `[1.25, 1.0, 0.85]` ưu tiên phát hiện lớp **Vi phạm (0)**. Kết quả chi tiết cho thấy độ chính xác lớp **Vi phạm (0)** đạt **`97.50%`**, nhóm `number_mutation` tăng lên **`97.5%`** và `negation_flip` đạt **`97.6%`** trong khi thời gian train vẫn tương đương baseline (~38.5 phút).
+  * **🏆 `03_gamma1.5_weighted` đạt Test Accuracy & Macro-F1 cao nhất (`96.79%` / `0.9679`):** Việc giảm $`\gamma`$ từ `2.0` xuống `1.5` giúp giảm phạt quá gắt lên mẫu biên nhiễu, đồng thời nhân trọng số `[1.25, 1.0, 0.85]` ưu tiên phát hiện lớp **Vi phạm (0)**. Kết quả chi tiết cho thấy độ chính xác lớp **Vi phạm (0)** đạt **`97.50%`**, nhóm `number_mutation` tăng lên **`97.5%`** và `negation_flip` đạt **`97.6%`** trong khi thời gian train vẫn tương đương baseline (~38.5 phút).
   * **🥈 `05_label_smoothing` (`96.67%` / `0.9667`):** Là cấu hình cân bằng và ổn định nhất không cần chỉnh trọng số lớp thủ công (lớp Hợp pháp đạt `94.88%`, Vi phạm `96.50%`, Không đủ căn cứ `98.62%`), nên được chọn làm cấu hình mặc định của `src/train.py`.
   * **Kiến trúc & Tối ưu hóa (`08_cross_modal_attn`, `02_swiglu_head`, `06_llrd_freeze6`):** `Cross-Modal Attention` đạt đỉnh Validation F1 (`0.9750`) và `SwiGLU` đạt `0.9746`, nhưng trên tập Test văn bản thuần chưa có dữ liệu ảnh thực nên lợi thế không gian chưa phát huy hết (`96.46%–96.58%`). `LLRD + Freeze=6` tốn gấp **2.15x** thời gian (`4983.87s` ~ 83 phút) do bật Gradient Checkpointing cho hiệu năng tương đương (`96.63%`).
 
@@ -169,7 +169,7 @@ Thử nghiệm trên cùng cấu hình cơ sở (`Focal Loss`, $\gamma = 2.0$, `
 
 ### 3. Cơ sở Lý thuyết Huấn luyện & Truy xuất
 
-| So sánh Focal Loss ($\gamma$) & Cross-Entropy | Lịch trình Differential LR (Warm-up + Cosine) | Cân bằng Truy xuất FAISS ($\alpha$) & BM25 ($1-\alpha$) |
+| So sánh Focal Loss ($`\gamma`$) & Cross-Entropy | Lịch trình Differential LR (Warm-up + Cosine) | Cân bằng Truy xuất FAISS ($`\alpha`$) & BM25 ($`1-\alpha`$) |
 | :---: | :---: | :---: |
 | ![Focal Loss Comparison](reports/figures/05_focal_loss_comparison.png) | ![LR Schedule](reports/figures/06_lr_schedule.png) | ![Hybrid Retrieval Fusion](reports/figures/07_hybrid_retrieval_fusion.png) |
 
@@ -252,9 +252,9 @@ streamlit run src/app.py
 
 ## 🔬 Điểm nổi bật về Kỹ thuật
 
-* **Truy xuất lai chống lệch miền (Domain-Aligned Hybrid RRF):** Tách biệt hoàn toàn encoder truy xuất (`Pretrained multilingual-e5-small` đóng băng) khỏi encoder phân loại NLI để bảo toàn không gian Cosine; kết hợp `Segmented BM25` (`pyvi`) có chuẩn hóa tương đương đơn vị tiền tệ (`"30 triệu"` $\leftrightarrow$ `"30.000.000"`) và hợp nhất thứ hạng bằng **Reciprocal Rank Fusion (`alpha_dense = 0.25`, `rrf_k = 20`)**.
+* **Truy xuất lai chống lệch miền (Domain-Aligned Hybrid RRF):** Tách biệt hoàn toàn encoder truy xuất (`Pretrained multilingual-e5-small` đóng băng) khỏi encoder phân loại NLI để bảo toàn không gian Cosine; kết hợp `Segmented BM25` (`pyvi`) có chuẩn hóa tương đương đơn vị tiền tệ (`"30 triệu"` $`\leftrightarrow`$ `"30.000.000"`) và hợp nhất thứ hạng bằng **Reciprocal Rank Fusion (`alpha_dense = 0.25`, `rrf_k = 20`)**.
 * **OCR Tiếng Việt Tối ưu cho Infographic Pháp luật ([`src/vietnamese_ocr.py`](src/vietnamese_ocr.py)):** Kết hợp `EasyOCR Detector` + `VietOCR Transformer` (cùng fallback 3 nhánh tiền xử lý tương phản `clean_rgb`, `clahe_lab`, `inverted_banner`), adaptive scale vùng `[1280px, 1920px]`, tách cột trái/phải (`x_max < 0.48W` vs `x_min > 0.52W`), chuẩn hóa Unicode `NFC` và 35+ quy tắc Regex phục hồi dấu thanh từ vựng pháp lý.
-* **Sinh mẫu đối nghịch khó (Hard Negative Synthesis) & Tối ưu Loss:** Tự động tạo mẫu vi phạm bằng đột biến số liệu định lượng (mức phạt, độ tuổi, thời hạn) và đảo nghĩa từ khóa quy phạm (*nghiêm cấm* $\leftrightarrow$ *được phép*, *phải* $\leftrightarrow$ *không bắt buộc phải*), hỗ trợ **Cross-Entropy + Label Smoothing (`0.08`)** mặc định và **Weighted Focal Loss ($\gamma = 1.5$)** cho bài toán ưu tiên phát hiện vi phạm.
+* **Sinh mẫu đối nghịch khó (Hard Negative Synthesis) & Tối ưu Loss:** Tự động tạo mẫu vi phạm bằng đột biến số liệu định lượng (mức phạt, độ tuổi, thời hạn) và đảo nghĩa từ khóa quy phạm (*nghiêm cấm* $`\leftrightarrow`$ *được phép*, *phải* $`\leftrightarrow`$ *không bắt buộc phải*), hỗ trợ **Cross-Entropy + Label Smoothing (`0.08`)** mặc định và **Weighted Focal Loss ($`\gamma = 1.5`$)** cho bài toán ưu tiên phát hiện vi phạm.
 
 ---
 
