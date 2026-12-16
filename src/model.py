@@ -1,15 +1,3 @@
-# =====================================================================
-# CẢI TIẾN:
-# [SwiGLU]: Đã bật sẵn class SwiGLU. Để áp dụng, bỏ comment khối `self.classifier = nn.Sequential(SwiGLU(...), ...)` trong LegalMultimodalVerifier.__init__.
-# [Hàm Loss]: Đã bật sẵn `poly_epsilon`, `gamma`, `label_smoothing` trong get_loss_function().
-#   Truyền qua CLI ở src/train.py (--gamma, --label_smoothing, --poly_epsilon).
-# [Cross-Modal Attention]: Bỏ comment `self.cnn_spatial`, `self.vis_token_proj`,
-#   `self.cue_token_proj`, `self.text_q_proj`, `self.cross_attn`, `self.vis_attn_out` trong __init__
-#   và khối `spatial_map` trong forward() (cần train lại model).
-# - [Modality Dropout]: Bỏ comment khối `if self.training:` trong forward().
-# - [Hybrid Retrieval]: Bỏ comment `alpha_dense = 0.35` và `rrf_k = 25` trong search().
-# =====================================================================
-
 import os
 import re
 from pathlib import Path
@@ -254,6 +242,8 @@ def _mean_pooling(last_hidden: torch.Tensor, attention_mask: torch.Tensor) -> to
 
 
 class LegalMultimodalVerifier(nn.Module):
+    """Mô hình kiểm chứng pháp lý đa phương thức (Dual-Transformer + Cross-Modal Attention Fusion)."""
+
     def __init__(
         self,
         num_classes: int = 3,
@@ -265,12 +255,15 @@ class LegalMultimodalVerifier(nn.Module):
         activation_name: str = "gelu",
         dropout: float = 0.25,
         pretrained_vision: bool = True,
+        use_swiglu: bool = False,
+        modality_dropout: float = 0.0,
     ):
         super().__init__()
         self.fusion_mode = fusion_mode
         self.e5_name = e5_name
         self.phobert_name = phobert_name
         self.vision_backbone_name = vision_backbone
+        self.modality_dropout = modality_dropout
 
         self.use_e5 = fusion_mode in {"dual_transformer", "e5_only"}
         self.use_phobert = fusion_mode in {"dual_transformer", "phobert_only"}
@@ -346,23 +339,24 @@ class LegalMultimodalVerifier(nn.Module):
             nn.Linear(total_in, total_in),
             nn.Sigmoid(),
         )
-        self.classifier = nn.Sequential(
-            nn.Linear(total_in, 256),
-            nn.LayerNorm(256),
-            get_activation(activation_name),
-            nn.Dropout(dropout),
-            nn.Linear(256, 128),
-            nn.LayerNorm(128),
-            get_activation(activation_name),
-            nn.Dropout(dropout * 0.5),
-            nn.Linear(128, num_classes),
-        )
-        # Thay 2 khối ẩn của self.classifier bằng SwiGLU:
-        # self.classifier = nn.Sequential(
-        #     SwiGLU(total_in, 256, dropout=dropout),
-        #     SwiGLU(256, 128, dropout=dropout * 0.5),
-        #     nn.Linear(128, num_classes),
-        # )
+        if use_swiglu:
+            self.classifier = nn.Sequential(
+                SwiGLU(total_in, 256, dropout=dropout),
+                SwiGLU(256, 128, dropout=dropout * 0.5),
+                nn.Linear(128, num_classes),
+            )
+        else:
+            self.classifier = nn.Sequential(
+                nn.Linear(total_in, 256),
+                nn.LayerNorm(256),
+                get_activation(activation_name),
+                nn.Dropout(dropout),
+                nn.Linear(256, 128),
+                nn.LayerNorm(128),
+                get_activation(activation_name),
+                nn.Dropout(dropout * 0.5),
+                nn.Linear(128, num_classes),
+            )
 
     @torch.no_grad()
     def encode_for_faiss(
@@ -410,20 +404,11 @@ class LegalMultimodalVerifier(nn.Module):
         dtype = text_feat.dtype
 
         if images is not None and visual_cues is not None:
-            cnn_feat = self.cnn(images)
-            vis_feat = self.vision_proj(torch.cat([cnn_feat, visual_cues], dim=1))
             img_flag = (
                 has_image.to(device=device, dtype=dtype)
                 if has_image is not None
                 else torch.ones((batch_size, 1), device=device, dtype=dtype)
             )
-            vis_feat = vis_feat * img_flag
-            # [Modality Dropout] dùng khi huấn luyện để tránh ỷ lại vào visual_cues/img_flag:
-            # if self.training:
-            #     keep_vis = (torch.rand((batch_size, 1), device=device) >= 0.5).to(dtype)
-            #     vis_feat = vis_feat * keep_vis
-            #     img_flag = img_flag * keep_vis
-            # [Cross-Modal Attention] Cross-Modal Attention thay cho vis_feat gộp phẳng:
             spatial_map = self.cnn_spatial(images).flatten(2).transpose(1, 2)  # (B, H*W, cnn_dim)
             vis_tokens = torch.cat(
                 [self.vis_token_proj(spatial_map), self.cue_token_proj(visual_cues).unsqueeze(1)], dim=1
@@ -431,6 +416,10 @@ class LegalMultimodalVerifier(nn.Module):
             q_text = self.text_q_proj(text_feat).unsqueeze(1)  # (B, 1, 256)
             vis_aligned, _ = self.cross_attn(q_text, vis_tokens, vis_tokens)
             vis_feat = self.vis_attn_out(vis_aligned.squeeze(1)) * img_flag
+            if self.training and self.modality_dropout > 0.0:
+                keep_vis = (torch.rand((batch_size, 1), device=device) >= self.modality_dropout).to(dtype)
+                vis_feat = vis_feat * keep_vis
+                img_flag = img_flag * keep_vis
         else:
             vis_feat = torch.zeros((batch_size, 128), device=device, dtype=dtype)
             img_flag = torch.zeros((batch_size, 1), device=device, dtype=dtype)

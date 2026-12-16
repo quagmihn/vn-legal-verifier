@@ -1,12 +1,3 @@
-# =====================================================================
-# CẢI TIẾN:
-# - [Activation]: chuyển sang mish hoặc silu
-# - [Loss & Gamma]: (mặc định 2.0, 0.08, 1.0). Bỏ comment dòng `full_weights = full_weights * ...`.
-# - [Modality Dropout & Nhiễu visual_cues]: Bỏ comment khối xác suất 50% + nhiễu Gaussian trong LegalVerificationDataset.__getitem__.
-# - [LLRD & Gradient Checkpointing]: Bật FREEZE_LAYERS = 6, bỏ comment `gradient_checkpointing_enable()` và khối `llrd_decay = 0.90` trong train_pipeline().
-# - [R-Drop]: Bỏ comment khối R-Drop trong run_epoch() (cả nhánh AMP và non-AMP).
-# =====================================================================
-
 import argparse
 import gc
 import json
@@ -47,16 +38,13 @@ WARMUP_RATIO = 0.10
 WEIGHT_DECAY = 1e-4
 
 ACTIVATION_NAME = "gelu"
-LOSS_NAME = "label_smoothing"
+LOSS_NAME = "focal"
 FUSION_MODE = "dual_transformer"
 FREEZE_LAYERS = 9
-FOCAL_GAMMA = 2.0
+FOCAL_GAMMA = 1.5
 LABEL_SMOOTHING = 0.08
 POLY_EPSILON = 1.0
-# ACTIVATION_NAME = "mish"   # hoặc "silu"
-# LOSS_NAME = "poly_ce"      # hoặc "label_smoothing"
-# FREEZE_LAYERS = 6          # mở khóa 6 tầng trên (kết hợp LLRD + Gradient Checkpointing)
-# FOCAL_GAMMA = 1.5
+CLASS_WEIGHT_MULTS = (1.25, 1.0, 0.85)
 VISION_BACKBONE = "resnet18"
 DROPOUT = 0.25
 EARLY_STOPPING_PATIENCE = 3
@@ -90,12 +78,10 @@ class LegalVerificationDataset(Dataset):
 
         has_img = 0.0
         vis_cues = np.zeros(6, dtype=np.float32)
-        # [Modality Dropout] Thay đoạn trên bằng xác suất 50% + nhiễu Gaussian để tránh học thuộc hằng số:
-        if self.is_train and np.random.rand() < 0.35: #0.5
+        if self.is_train and np.random.rand() < 0.35:
             has_img = 1.0
             red_x = 0.85 if (label == 0 and mut == "negation_flip") else 0.02
             vis_cues = np.array([red_x * 0.25, red_x, 0.22, 0.18, 0.25, 0.30], dtype=np.float32)
-            #vis_cues = np.clip(vis_cues + np.random.normal(0.0, 0.05, size=6).astype(np.float32), 0.0, 1.0)
 
         return (
             self.claims[idx],
@@ -198,6 +184,30 @@ def plot_training_curves(history: dict, save_path: Path) -> None:
     plt.close()
 
 
+def _compute_step_loss(
+    model: LegalMultimodalVerifier,
+    criterion: torch.nn.Module,
+    inputs: dict,
+    labels: torch.Tensor,
+    is_train: bool,
+    rdrop_beta: float = 0.0,
+):
+    """Tính logits và loss cho 1 batch, hỗ trợ tùy chọn R-Drop."""
+    logits = model(**inputs)
+    raw_loss = criterion(logits, labels)
+    if is_train and rdrop_beta > 0.0:
+        logits2 = model(**inputs)
+        ce_loss = 0.5 * (raw_loss + criterion(logits2, labels))
+        p1 = torch.nn.functional.log_softmax(logits, dim=-1)
+        p2 = torch.nn.functional.log_softmax(logits2, dim=-1)
+        kl = 0.5 * (
+            torch.nn.functional.kl_div(p1, p2.exp(), reduction="batchmean")
+            + torch.nn.functional.kl_div(p2, p1.exp(), reduction="batchmean")
+        )
+        raw_loss = ce_loss + rdrop_beta * kl
+    return logits, raw_loss
+
+
 def run_epoch(
     model: LegalMultimodalVerifier,
     loader: DataLoader,
@@ -210,6 +220,7 @@ def run_epoch(
     grad_accum: int = 1,
     step_lr_log: list = None,
     desc: str = "Train",
+    rdrop_beta: float = 0.0,
 ):
     is_train = optimizer is not None
     model.train() if is_train else model.eval()
@@ -229,19 +240,9 @@ def run_epoch(
 
             if use_amp and scaler is not None:
                 with torch.amp.autocast("cuda"):
-                    logits = model(**inputs)
-                    raw_loss = criterion(logits, labels)
-                    # [R-Drop] R-Drop (chạy 2 lượt forward + KL-Divergence đối xứng):
-                    # if is_train:
-                    #     logits2 = model(**inputs)
-                    #     ce_loss = 0.5 * (raw_loss + criterion(logits2, labels))
-                    #     p1 = torch.nn.functional.log_softmax(logits, dim=-1)
-                    #     p2 = torch.nn.functional.log_softmax(logits2, dim=-1)
-                    #     kl = 0.5 * (
-                    #         torch.nn.functional.kl_div(p1, p2.exp(), reduction="batchmean")
-                    #         + torch.nn.functional.kl_div(p2, p1.exp(), reduction="batchmean")
-                    #     )
-                    #     raw_loss = ce_loss + 0.7 * kl  # beta in [0.5, 1.0]
+                    logits, raw_loss = _compute_step_loss(
+                        model, criterion, inputs, labels, is_train=is_train, rdrop_beta=rdrop_beta
+                    )
                     loss = raw_loss / grad_accum if is_train else raw_loss
                 if is_train:
                     scaler.scale(loss).backward()
@@ -256,19 +257,9 @@ def run_epoch(
                         if step_lr_log is not None:
                             step_lr_log.append(optimizer.param_groups[0]["lr"])
             else:
-                logits = model(**inputs)
-                raw_loss = criterion(logits, labels)
-                # [R-Drop] R-Drop cho nhánh không dùng AMP:
-                # if is_train:
-                #     logits2 = model(**inputs)
-                #     ce_loss = 0.5 * (raw_loss + criterion(logits2, labels))
-                #     p1 = torch.nn.functional.log_softmax(logits, dim=-1)
-                #     p2 = torch.nn.functional.log_softmax(logits2, dim=-1)
-                #     kl = 0.5 * (
-                #         torch.nn.functional.kl_div(p1, p2.exp(), reduction="batchmean")
-                #         + torch.nn.functional.kl_div(p2, p1.exp(), reduction="batchmean")
-                #     )
-                #     raw_loss = ce_loss + 0.7 * kl
+                logits, raw_loss = _compute_step_loss(
+                    model, criterion, inputs, labels, is_train=is_train, rdrop_beta=rdrop_beta
+                )
                 loss = raw_loss / grad_accum if is_train else raw_loss
                 if is_train:
                     loss.backward()
@@ -296,6 +287,48 @@ def run_epoch(
     return avg_loss, acc, f1
 
 
+def _build_optimizer(
+    model: LegalMultimodalVerifier,
+    lr: float,
+    transformer_lr: float,
+    freeze_layers: int,
+    use_llrd: bool = False,
+) -> torch.optim.Optimizer:
+    """Khởi tạo AdamW với Differential LR hoặc Layer-wise Learning Rate Decay."""
+    transformer_params = [
+        p for n, p in model.named_parameters()
+        if ("e5_encoder" in n or "phobert_encoder" in n) and p.requires_grad
+    ]
+    head_params = [
+        p for n, p in model.named_parameters()
+        if not ("e5_encoder" in n or "phobert_encoder" in n) and p.requires_grad
+    ]
+    if not use_llrd:
+        return torch.optim.AdamW(
+            [{"params": head_params, "lr": lr}, {"params": transformer_params, "lr": transformer_lr}],
+            weight_decay=WEIGHT_DECAY,
+        )
+
+    llrd_decay = 0.90
+    num_layers = 12
+    opt_groups = [{"params": head_params, "lr": lr}]
+    assigned_ids = {id(p) for p in head_params}
+    for layer_idx in range(freeze_layers, num_layers):
+        layer_lr = transformer_lr * (llrd_decay ** (num_layers - 1 - layer_idx))
+        layer_tag = f"encoder.layer.{layer_idx}."
+        layer_p = [
+            p for n, p in model.named_parameters()
+            if layer_tag in n and p.requires_grad and id(p) not in assigned_ids
+        ]
+        if layer_p:
+            opt_groups.append({"params": layer_p, "lr": layer_lr})
+            assigned_ids.update(id(p) for p in layer_p)
+    rem_p = [p for p in transformer_params if id(p) not in assigned_ids]
+    if rem_p:
+        opt_groups.append({"params": rem_p, "lr": transformer_lr * (llrd_decay ** num_layers)})
+    return torch.optim.AdamW(opt_groups, weight_decay=WEIGHT_DECAY)
+
+
 def train_pipeline(args) -> dict:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -305,10 +338,18 @@ def train_pipeline(args) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
     warmup_ratio = getattr(args, "warmup_ratio", WARMUP_RATIO)
+    gamma = getattr(args, "gamma", FOCAL_GAMMA)
+    label_smoothing = getattr(args, "label_smoothing", LABEL_SMOOTHING)
+    poly_epsilon = getattr(args, "poly_epsilon", POLY_EPSILON)
+    class_weight_mults = list(getattr(args, "class_weight_mults", CLASS_WEIGHT_MULTS))
+    use_llrd = getattr(args, "use_llrd", False)
+    grad_ckpt = getattr(args, "grad_ckpt", False)
+    rdrop_beta = getattr(args, "rdrop_beta", 0.0)
 
     print(
         f"[CONFIG] Device={device} | AMP={use_amp} | Batch={args.batch_size} (Accum={args.grad_accum}) | "
-        f"Epochs={args.epochs} | HeadLR={args.lr} | TransLR={args.transformer_lr} | Warmup={warmup_ratio:.0%}"
+        f"Epochs={args.epochs} | Loss={args.loss} (gamma={gamma}) | Act={args.activation} | "
+        f"ClassMults={class_weight_mults} | HeadLR={args.lr} | TransLR={args.transformer_lr} | Warmup={warmup_ratio:.0%}"
     )
 
     train_df = pd.read_csv(PROCESSED_DIR / "train_nli.csv")
@@ -345,8 +386,7 @@ def train_pipeline(args) -> dict:
     full_weights = np.ones(len(LABEL_NAMES), dtype=np.float32)
     for c, w in zip(unique_cls, cls_w):
         full_weights[int(c)] = w
-    # [full_weights] Điều chỉnh alpha_t ưu tiên lớp 0 (Vi phạm) và giảm nhẹ lớp 2 (NEI):
-    # full_weights = full_weights * np.array([1.25, 1.0, 0.85], dtype=np.float32)
+    full_weights = full_weights * np.array(class_weight_mults, dtype=np.float32)
     class_weights = torch.tensor(full_weights, dtype=torch.float32, device=device)
 
     model = LegalMultimodalVerifier(
@@ -358,46 +398,19 @@ def train_pipeline(args) -> dict:
         dropout=args.dropout,
         pretrained_vision=True,
     ).to(device)
-    # [Layer-wise Learning Rate Decay] Bật Gradient Checkpointing nếu mở khóa nhiều tầng (vd: FREEZE_LAYERS = 6) trên GPU 6GB:
-    # if model.use_e5:
-    #     model.e5_encoder.gradient_checkpointing_enable()
-    # if model.use_phobert:
-    #     model.phobert_encoder.gradient_checkpointing_enable()
+    if grad_ckpt:
+        if model.use_e5:
+            model.e5_encoder.gradient_checkpointing_enable()
+        if model.use_phobert:
+            model.phobert_encoder.gradient_checkpointing_enable()
 
-    transformer_params = [
-        p for n, p in model.named_parameters()
-        if ("e5_encoder" in n or "phobert_encoder" in n) and p.requires_grad
-    ]
-    head_params = [
-        p for n, p in model.named_parameters()
-        if not ("e5_encoder" in n or "phobert_encoder" in n) and p.requires_grad
-    ]
-    optimizer = torch.optim.AdamW(
-        [
-            {"params": head_params, "lr": args.lr},
-            {"params": transformer_params, "lr": args.transformer_lr},
-        ],
-        weight_decay=WEIGHT_DECAY,
+    optimizer = _build_optimizer(
+        model,
+        lr=args.lr,
+        transformer_lr=args.transformer_lr,
+        freeze_layers=args.freeze_layers,
+        use_llrd=use_llrd,
     )
-    # [Layer-wise Learning Rate Decay] LLRD, lambda = 0.90 thay cho 1 nhóm transformer_params:
-    # llrd_decay = 0.90
-    # num_layers = 12
-    # opt_groups = [{"params": head_params, "lr": args.lr}]
-    # assigned_ids = {id(p) for p in head_params}
-    # for layer_idx in range(args.freeze_layers, num_layers):
-    #     layer_lr = args.transformer_lr * (llrd_decay ** (num_layers - 1 - layer_idx))
-    #     layer_tag = f"encoder.layer.{layer_idx}."
-    #     layer_p = [
-    #         p for n, p in model.named_parameters()
-    #         if layer_tag in n and p.requires_grad and id(p) not in assigned_ids
-    #     ]
-    #     if layer_p:
-    #         opt_groups.append({"params": layer_p, "lr": layer_lr})
-    #         assigned_ids.update(id(p) for p in layer_p)
-    # rem_p = [p for p in transformer_params if id(p) not in assigned_ids]
-    # if rem_p:
-    #     opt_groups.append({"params": rem_p, "lr": args.transformer_lr * (llrd_decay ** num_layers)})
-    # optimizer = torch.optim.AdamW(opt_groups, weight_decay=WEIGHT_DECAY)
 
     steps_per_epoch = max(1, math.ceil(len(train_loader) / args.grad_accum))
     total_steps = steps_per_epoch * args.epochs
@@ -412,9 +425,9 @@ def train_pipeline(args) -> dict:
     criterion = get_loss_function(
         args.loss,
         class_weights=class_weights,
-        gamma=args.gamma,
-        label_smoothing=args.label_smoothing,
-        poly_epsilon=args.poly_epsilon,
+        gamma=gamma,
+        label_smoothing=label_smoothing,
+        poly_epsilon=poly_epsilon,
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp) if use_amp else None
     early_stopper = CustomEarlyStopping(
@@ -444,6 +457,7 @@ def train_pipeline(args) -> dict:
             grad_accum=args.grad_accum,
             step_lr_log=history["step_lr_head"],
             desc=f"Epoch {epoch:02d}/{args.epochs} [Train]",
+            rdrop_beta=rdrop_beta,
         )
         va_loss, va_acc, va_f1 = run_epoch(
             model,
@@ -502,6 +516,10 @@ def train_pipeline(args) -> dict:
                     "freeze_layers": args.freeze_layers,
                     "activation_name": args.activation,
                     "loss_name": args.loss,
+                    "gamma": gamma,
+                    "label_smoothing": label_smoothing,
+                    "poly_epsilon": poly_epsilon,
+                    "class_weight_mults": class_weight_mults,
                     "dropout": args.dropout,
                     "max_len": args.max_len,
                     "batch_size": args.batch_size,
@@ -545,6 +563,10 @@ def parse_args():
     parser.add_argument("--gamma", type=float, default=FOCAL_GAMMA)
     parser.add_argument("--label_smoothing", type=float, default=LABEL_SMOOTHING)
     parser.add_argument("--poly_epsilon", type=float, default=POLY_EPSILON)
+    parser.add_argument("--class_weight_mults", type=float, nargs=3, default=list(CLASS_WEIGHT_MULTS))
+    parser.add_argument("--use_llrd", action="store_true", default=False)
+    parser.add_argument("--grad_ckpt", action="store_true", default=False)
+    parser.add_argument("--rdrop_beta", type=float, default=0.0)
     parser.add_argument("--fusion_mode", type=str, default=FUSION_MODE)
     parser.add_argument("--vision_backbone", type=str, default=VISION_BACKBONE)
     parser.add_argument("--freeze_layers", type=int, default=FREEZE_LAYERS)

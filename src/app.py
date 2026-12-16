@@ -1,9 +1,3 @@
-# =====================================================================
-# CẢI TIẾ:
-# - [Hybrid Retrieval]: Bỏ comment `alpha_dense: float = 0.35` và `rrf_k=25` trong
-#   verify_single_claim(), đồng thời bỏ comment `st.slider(..., value=0.35, ...)` ở sidebar.
-# =====================================================================
-
 import re
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -27,10 +21,6 @@ from model import (
 )
 from vietnamese_ocr import VietnameseOCREngine
 
-# Các cải tiến
-# alpha_dense
-# rrf_k
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
 MODELS_DIR = BASE_DIR / "models"
@@ -53,7 +43,10 @@ def load_system():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ckpt_path = MODELS_DIR / "best_legal_fusion.pth"
     if not ckpt_path.exists():
-        return None
+        fallback_ckpt = MODELS_DIR / "test" / "enhancements" / "03_gamma1.5_weighted.pth"
+        if not fallback_ckpt.exists():
+            return None
+        ckpt_path = fallback_ckpt
 
     ckpt = torch.load(ckpt_path, map_location=device)
     cfg = ckpt["config"]
@@ -83,6 +76,7 @@ def load_system():
     return {
         "device": device,
         "cfg": cfg,
+        "ckpt_name": ckpt_path.name,
         "model": model,
         "e5_tok": e5_tok,
         "pho_tok": pho_tok,
@@ -154,6 +148,7 @@ def verify_single_claim(
     visual_cues_vec: Optional[np.ndarray] = None,
     top_k: int = 5,
     alpha_dense: float = 0.25,
+    rrf_k: int = 20,
 ) -> Dict:
     device = sys_bundle["device"]
     cfg = sys_bundle["cfg"]
@@ -171,7 +166,7 @@ def verify_single_claim(
         top_k=top_k,
         alpha_dense=alpha_dense,
         max_len=cfg["max_len"],
-        rrf_k=20,
+        rrf_k=rrf_k,
     )
     if not candidates:
         return {"claim": claim, "error": "Không tìm thấy điều luật phù hợp trong kho dữ liệu."}
@@ -301,12 +296,18 @@ with st.sidebar:
     ocr_backend = "VietOCR Transformer" if ocr_engine.vietocr_predictor is not None else "Multi-Pass Vietnamese EasyOCR"
     st.success(f"Thiết bị: `{sys_bundle['device']}` | OCR: `{ocr_backend}`")
     kb_count = sys_bundle["retriever"].index.ntotal if sys_bundle["retriever"] is not None else 0
+    loss_detail = cfg["loss_name"]
+    if cfg["loss_name"] == "focal":
+        loss_detail += f" (γ={cfg.get('gamma', 1.5)})"
+    elif cfg["loss_name"] == "label_smoothing":
+        loss_detail += f" (ε={cfg.get('label_smoothing', 0.08)})"
     st.markdown(
         f"""
+        - **Checkpoint:** `{sys_bundle['ckpt_name']}`
         - **Kiến trúc Fusion:** `{cfg['fusion_mode']}`
         - **Vision Backbone:** `{cfg['vision_backbone']}`
         - **Hàm kích hoạt:** `{cfg['activation_name']}`
-        - **Hàm Loss:** `{cfg['loss_name']}`
+        - **Hàm Loss:** `{loss_detail}`
         - **Val Macro-F1:** `{sys_bundle['best_val_f1']:.4f}`
         - **Kho luật FAISS:** `{kb_count:,}` Điều/Khoản
         """

@@ -2,6 +2,7 @@ import argparse
 import json
 from argparse import Namespace
 from pathlib import Path
+from typing import Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -37,12 +38,28 @@ FIGURES_DIR = BASE_DIR / "reports" / "figures"
 sns.set_theme(style="whitegrid", font_scale=1.05)
 
 
+def resolve_checkpoint_path(ckpt_arg: Optional[str] = None) -> Path:
+    """Ưu tiên `models/best_legal_fusion.pth`; fallback sang checkpoint cải tiến tốt nhất nếu chưa tồn tại."""
+    if ckpt_arg:
+        return Path(ckpt_arg)
+    primary = MODELS_DIR / "best_legal_fusion.pth"
+    if primary.exists():
+        return primary
+    best_enh = MODELS_DIR / "test" / "enhancements" / "03_gamma1.5_weighted.pth"
+    if best_enh.exists():
+        print(f"[INFO] Không thấy {primary}, dùng checkpoint tốt nhất: {best_enh}")
+        return best_enh
+    return primary
+
+
 def evaluate_retrieval(
     test_df: pd.DataFrame,
     model: LegalMultimodalVerifier,
     retriever: HybridLegalRetriever,
     device: torch.device,
     max_queries: int = 300,
+    alpha_dense: float = 0.25,
+    rrf_k: int = 20,
 ) -> pd.DataFrame:
     valid_df = test_df[test_df["label_id"] == 1].dropna(subset=["full_citation"]).head(max_queries)
     e5_tok = AutoTokenizer.from_pretrained(E5_MODEL_NAME)
@@ -50,7 +67,7 @@ def evaluate_retrieval(
     configs = [
         ("BM25 Lexical Only", 0.0),
         ("FAISS Dense Only", 1.0),
-        ("Hybrid RRF (FAISS + BM25)", 0.25),
+        ("Hybrid RRF (FAISS + BM25)", alpha_dense),
     ]
     rows = []
 
@@ -65,7 +82,7 @@ def evaluate_retrieval(
                 device=device,
                 top_k=5,
                 alpha_dense=alpha,
-                rrf_k=20,
+                rrf_k=rrf_k,
             )
             hit_cits = [h["full_citation"] for h in hits]
             r1.append(1.0 if target_cit in hit_cits[:1] else 0.0)
@@ -132,6 +149,7 @@ def evaluate_classifier(
     acc = accuracy_score(y_true, y_pred)
     macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
     report = classification_report(y_true, y_pred, target_names=LABEL_NAMES, digits=4)
+    report_dict = classification_report(y_true, y_pred, target_names=LABEL_NAMES, output_dict=True)
     print("\n================ BÁO CÁO ĐÁNH GIÁ TRÊN TẬP TEST ================")
     print(f"Test Accuracy : {acc:.4f}")
     print(f"Test Macro-F1 : {macro_f1:.4f}\n")
@@ -157,9 +175,11 @@ def evaluate_classifier(
     y_bin = label_binarize(y_true, classes=[0, 1, 2])
     plt.figure(figsize=(8, 6))
     colors = ["#d95f02", "#1b9e77", "#7570b3"]
+    roc_aucs = {}
     for i, (cls_name, color) in enumerate(zip(LABEL_NAMES, colors)):
         fpr, tpr, _ = roc_curve(y_bin[:, i], y_prob[:, i])
         roc_auc = auc(fpr, tpr)
+        roc_aucs[cls_name] = float(roc_auc)
         plt.plot(fpr, tpr, color=color, lw=2, label=f"{cls_name} (AUC = {roc_auc:.3f})")
     plt.plot([0, 1], [0, 1], "k--", lw=1)
     plt.title("Đường cong ROC-AUC theo từng lớp kiểm chứng")
@@ -185,15 +205,48 @@ def evaluate_classifier(
     plt.savefig(FIGURES_DIR / "eval_accuracy_by_mutation.png", dpi=180)
     plt.close()
 
-    return {"accuracy": float(acc), "macro_f1": float(macro_f1)}
+    return {
+        "accuracy": float(acc),
+        "macro_f1": float(macro_f1),
+        "per_class": {name: report_dict[name] for name in LABEL_NAMES if name in report_dict},
+        "roc_auc": roc_aucs,
+    }
 
 
 def run_ablation_study() -> None:
     experiments = [
-        {"name": "1. Baseline (E5 + ReLU + CE)", "fusion_mode": "e5_only", "activation": "relu", "loss": "cross_entropy"},
-        {"name": "2. Dual-Transformer + GELU + Focal", "fusion_mode": "dual_transformer", "activation": "gelu", "loss": "focal"},
-        {"name": "3. Dual-Transformer + Mish + PolyCE", "fusion_mode": "dual_transformer", "activation": "mish", "loss": "poly_ce"},
-        {"name": "4. Dual-Transformer + SiLU + LabelSmooth", "fusion_mode": "dual_transformer", "activation": "silu", "loss": "label_smoothing"},
+        {
+            "name": "1. Baseline (E5 + ReLU + CE)",
+            "fusion_mode": "e5_only",
+            "activation": "relu",
+            "loss": "cross_entropy",
+            "gamma": 2.0,
+            "class_weight_mults": [1.0, 1.0, 1.0],
+        },
+        {
+            "name": "2. Dual-Transformer + GELU + Weighted Focal (g=1.5)",
+            "fusion_mode": "dual_transformer",
+            "activation": "gelu",
+            "loss": "focal",
+            "gamma": 1.5,
+            "class_weight_mults": [1.25, 1.0, 0.85],
+        },
+        {
+            "name": "3. Dual-Transformer + Mish + PolyCE",
+            "fusion_mode": "dual_transformer",
+            "activation": "mish",
+            "loss": "poly_ce",
+            "gamma": 2.0,
+            "class_weight_mults": [1.0, 1.0, 1.0],
+        },
+        {
+            "name": "4. Dual-Transformer + GELU + LabelSmooth",
+            "fusion_mode": "dual_transformer",
+            "activation": "gelu",
+            "loss": "label_smoothing",
+            "gamma": 2.0,
+            "class_weight_mults": [1.0, 1.0, 1.0],
+        },
     ]
     results = []
     for exp in experiments:
@@ -206,6 +259,10 @@ def run_ablation_study() -> None:
             transformer_lr=3e-5,
             activation=exp["activation"],
             loss=exp["loss"],
+            gamma=exp["gamma"],
+            label_smoothing=0.08,
+            poly_epsilon=1.0,
+            class_weight_mults=exp["class_weight_mults"],
             fusion_mode=exp["fusion_mode"],
             vision_backbone="resnet18",
             freeze_layers=9,
@@ -238,13 +295,17 @@ def run_ablation_study() -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Đánh giá mô hình & sinh biểu đồ báo cáo")
+    parser.add_argument("--ckpt", type=str, default=None, help="Đường dẫn checkpoint .pth (mặc định: best_legal_fusion.pth)")
+    parser.add_argument("--alpha_dense", type=float, default=0.25, help="Trọng số FAISS Dense trong Hybrid RRF")
+    parser.add_argument("--rrf_k", type=int, default=20, help="Hằng số k cho Reciprocal Rank Fusion")
     parser.add_argument("--run_ablation", action="store_true", help="Chạy thêm so sánh đối chứng nhiều cấu hình")
     args = parser.parse_args()
 
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    ckpt = torch.load(MODELS_DIR / "best_legal_fusion.pth", map_location=device)
+    ckpt_path = resolve_checkpoint_path(args.ckpt)
+    ckpt = torch.load(ckpt_path, map_location=device)
     cfg = ckpt["config"]
 
     model = LegalMultimodalVerifier(
@@ -264,7 +325,14 @@ def main():
     retriever = HybridLegalRetriever(MODELS_DIR, PROCESSED_DIR / "legal_kb.parquet")
     ret_metrics = {}
     if retriever.load():
-        ret_df = evaluate_retrieval(test_df, model, retriever, device)
+        ret_df = evaluate_retrieval(
+            test_df,
+            model,
+            retriever,
+            device,
+            alpha_dense=args.alpha_dense,
+            rrf_k=args.rrf_k,
+        )
         print("\n================ KẾT QUẢ TRUY XUẤT ĐIỀU LUẬT ================")
         print(ret_df.to_string(index=False))
         ret_metrics = ret_df.to_dict(orient="records")
