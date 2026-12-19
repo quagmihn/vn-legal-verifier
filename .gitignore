@@ -1,0 +1,24 @@
+# Môi trường ảo & Python cache
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Trọng số mô hình & cache (Hugging Face, EasyOCR, checkpoints)
+models/
+
+# Dữ liệu tải về & dữ liệu sinh ra trong quá trình chạy
+data/raw/
+data/processed/
+
+# Báo cáo & biểu đồ sinh ra khi chạy evaluate.py
+# (Nếu muốn đẩy biểu đồ/báo cáo lên GitHub thì xóa hoặc comment dòng dưới)
+reports/
+
+# File nén & file tạm
+*.zip
+*.tar.gz
+*.log
+.DS_Store
+.env
