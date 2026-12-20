@@ -1,0 +1,87 @@
+{
+  "model_config": {
+    "model_name": "vinai/phobert-base-v2",
+    "num_features": 10,
+    "hidden_dim": 256,
+    "num_labels": 3,
+    "dropout": 0.25,
+    "fusion_type": "gated",
+    "loss_type": "focal",
+    "focal_gamma": 1.5,
+    "label_smoothing": 0.05,
+    "hybrid_alpha": 0.35,
+    "rrf_k": 60,
+    "max_seq_len": 256,
+    "amp_dtype": "torch.bfloat16",
+    "gpu_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "best_epoch": 5,
+    "best_val_f1": 0.99837
+  },
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "amp_dtype": "torch.bfloat16",
+  "throughput_samples_per_sec": 275.16,
+  "test_size": 11357,
+  "accuracy": 0.9945408118341111,
+  "macro_precision": 0.9935928854605643,
+  "macro_recall": 0.9940019409243538,
+  "macro_f1": 0.9937872774734416,
+  "weighted_precision": 0.9945698132370551,
+  "weighted_recall": 0.9945408118341111,
+  "weighted_f1": 0.9945480725835104,
+  "macro_roc_auc": 0.9996099442224352,
+  "slice_metrics": {
+    "multi_clause": {
+      "count": 1974,
+      "accuracy": 0.9848024316109423,
+      "macro_f1": 0.9831746067824347
+    },
+    "negation": {
+      "count": 361,
+      "accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    "numeric": {
+      "count": 1139,
+      "accuracy": 0.9956101843722563,
+      "macro_f1": 0.4989001319841619
+    },
+    "numeric_shorthand": {
+      "count": 610,
+      "accuracy": 0.9918032786885246,
+      "macro_f1": 0.49794238683127573
+    },
+    "origin": {
+      "count": 5642,
+      "accuracy": 0.9982275788727402,
+      "macro_f1": 0.3330376677901957
+    },
+    "unanswerable": {
+      "count": 1631,
+      "accuracy": 0.9926425505824648,
+      "macro_f1": 0.3321025641025641
+    }
+  },
+  "retrieval_ablation": {
+    "bm25": {
+      "Recall@1": 0.5083333333333333,
+      "Recall@5": 0.8,
+      "MRR@5": 0.6304166666666666
+    },
+    "faiss": {
+      "Recall@1": 0.4,
+      "Recall@5": 0.6166666666666667,
+      "MRR@5": 0.4856944444444445
+    },
+    "hybrid": {
+      "Recall@1": 0.44166666666666665,
+      "Recall@5": 0.775,
+      "MRR@5": 0.5745833333333333
+    }
+  },
+  "test_label_dist": {
+    "1": 6936,
+    "0": 2790,
+    "2": 1631
+  }
+}

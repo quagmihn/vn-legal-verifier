@@ -1,0 +1,67 @@
+{
+  "th1nhng0/vietnamese-legal-documents": {
+    "status": "ok_raw_fallback",
+    "rows": 485,
+    "sample_keys": [
+      "doc_id",
+      "other_doc_id",
+      "relationship"
+    ],
+    "error": "streaming: Config name is missing.\nPlease pick one among the available configs: ['metadata', 'relationships', 'content', 'legacy_metadata', 'legacy_content']\nExample of usage:\n\t`load_dataset( | non_streaming: Config name is missing.\nPlease pick one among the available configs: ['metadata', 'relationships', 'content', 'legacy_metadata', 'legacy_content']\nExample of usage:\n\t`load_dataset("
+  },
+  "undertheseanlp/UTS_VLC": {
+    "status": "ok",
+    "rows": 942,
+    "sample_keys": [
+      "id",
+      "filename",
+      "title",
+      "type",
+      "content",
+      "content_length"
+    ],
+    "error": ""
+  },
+  "GreenNode/zalo-ai-legal-text-retrieval-vn": {
+    "status": "ok_raw_fallback",
+    "rows": 9999,
+    "sample_keys": [
+      "id",
+      "title",
+      "text"
+    ],
+    "error": ""
+  },
+  "YuITC/Vietnamese-Legal-Documents": {
+    "status": "ok",
+    "rows": 9961,
+    "sample_keys": [
+      "question",
+      "context_list",
+      "qid",
+      "cid"
+    ],
+    "error": ""
+  },
+  "thangvip/vietnamese-legal-qa": {
+    "status": "ok",
+    "rows": 9715,
+    "sample_keys": [
+      "doc_name",
+      "doc_type_name",
+      "article_content",
+      "generated_qa_pairs",
+      "generation_time"
+    ],
+    "error": ""
+  },
+  "nguyenlab/ALQAC": {
+    "status": "ok",
+    "rows": 507,
+    "sample_keys": [
+      "id",
+      "articles"
+    ],
+    "error": ""
+  }
+}

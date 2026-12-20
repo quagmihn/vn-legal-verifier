@@ -14,7 +14,8 @@ data/processed/
 
 # Báo cáo & biểu đồ sinh ra khi chạy evaluate.py
 # (Nếu muốn đẩy biểu đồ/báo cáo lên GitHub thì xóa hoặc comment dòng dưới)
-reports/
+#reports/
+B2308369_B2308346.pptx
 
 # File nén & file tạm
 *.zip
